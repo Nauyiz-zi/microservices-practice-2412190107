@@ -61,3 +61,93 @@ Select-String -Path .\docs\messaging.md `
 订单和通知职责分离，通知延迟不阻塞订单创建。
 消费者以eventId去重，避免重复投递造成重复通知。
 后续步骤将实现RabbitMQ集成及真实发送、消费验证。
+
+## 2. 集成 RabbitMQ
+
+### 实现思路
+
+Compose新增rabbitmq:4.3.6-management，
+使用持久化数据卷和独立业务vhost /campus-textbook。
+真实连接密码保存在本地.env，模板仅提供占位符。
+
+order-service在保存订单的同一本地事务中写入Outbox。
+后台任务发布OrderCreated事件，使用持久化消息、
+Publisher Confirms及mandatory返回检查。
+确认成功后标记已发送，失败保留事件并退避重试。
+
+user-service监听订单创建通知队列，
+提交通知事务后由容器确认消息。
+通知eventId主键用于去重，orderId同时具有唯一约束。
+
+消费临时失败最多尝试3次，失败后进入死信队列；
+非法消息直接拒绝，记录MQ_REJECT日志。
+
+新增管理员通知查询接口，核验消息消费后的实际落库结果。
+
+### 运行命令
+
+```powershell
+docker compose config --quiet
+mvn -f .\services\user-service\pom.xml test
+mvn -f .\services\order-service\pom.xml test
+docker compose build user-service order-service
+docker compose up -d rabbitmq
+```
+
+RabbitMQ healthy后，先启动一个用户实例完成新表初始化，
+再扩为两个实例并重建订单服务。
+
+服务全部healthy后触发新订单：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\gateway-auth-smoke.ps1
+```
+
+查询生产与消费日志：
+
+```powershell
+docker compose logs --no-color --since=10m order-service user-service |
+    Select-String -Pattern "MQ_PUBLISHED|MQ_CONSUMED|MQ_DUPLICATE|MQ_RETRY|MQ_REJECT|MQ_DEAD_LETTER"
+```
+
+使用ADMIN Token查询：
+GET /api/auth/order-notifications?orderId=本次订单ID。
+
+另外通过管理页面发布非法事件，
+检查MQ_REJECT日志和死信队列。
+
+### 验证结果
+
+已完成RabbitMQ正常消息收发及非法消息处理验证。
+
+| 验证项 | 实际结果 |
+|---|---|
+| 正常事件发布 | order-service输出MQ_PUBLISHED，orderId=22 |
+| 正常事件消费 | user-service输出MQ_CONSUMED，orderId=22 |
+| 事件关联 | 生产日志、消费日志及通知记录的eventId一致 |
+| 通知落库 | 订单22生成一条通知，buyerId=14 |
+| 非法消息处理 | 消费者输出MQ_REJECT |
+| 死信队列 | 再次发布非法消息后，Ready数量由3增加到4 |
+| 通知数量 | 发布非法消息前后均为1，没有新增通知 |
+| 主队列最终状态 | Ready=0，Unacknowledged=0 |
+
+本次正常事件的eventId为：
+e6a96a64-598b-4dc8-a254-410cb21e3d3b。
+
+非法消息测试内容为：
+
+```json
+{"eventType":"BadEvent","schemaVersion":99}
+```
+
+测试期间未创建新订单。
+发布非法消息前后分别查询order_notifications表，
+通知总数均为1，同时死信队列增加一条消息。
+
+### 关键结论
+订单服务能够发布OrderCreated事件，
+用户服务能够消费事件并保存站内通知。
+
+非法消息被拒绝并进入死信队列，不生成业务通知。
+通过关联事件编号、查询通知记录及比较死信数量，
+验证了正常流程和错误处理。
