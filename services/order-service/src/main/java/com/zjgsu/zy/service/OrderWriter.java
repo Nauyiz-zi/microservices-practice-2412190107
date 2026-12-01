@@ -8,11 +8,30 @@ import java.math.BigDecimal;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import java.time.Instant;
+import java.util.UUID;
+import com.zjgsu.zy.messaging.*;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class OrderWriter {
     private final OrderRepository orders;
-    public OrderWriter(OrderRepository orders) { this.orders = orders; }
+    private final OrderOutboxRepository outbox;
+    private final ObjectMapper json;
+    private final TransactionTemplate transaction;
+
+    public OrderWriter(
+            OrderRepository orders,
+            OrderOutboxRepository outbox,
+            ObjectMapper json,
+            PlatformTransactionManager manager) {
+        this.orders = orders;
+        this.outbox = outbox;
+        this.json = json;
+        this.transaction = new TransactionTemplate(manager);
+    }
 
     public TradeOrder save(OrderDtos.Create request, String requestId,
                            TextbookClient.Deduction result) {
@@ -28,9 +47,43 @@ public class OrderWriter {
         order.totalAmount = result.unitPrice().multiply(BigDecimal.valueOf(result.quantity()));
         order.status = "PENDING_PAYMENT";
 
-        // 此处不跨远程请求持有本地事务。Repository 的 saveAndFlush 自带本地事务。
+        // 远程调用已经结束；本地事务只保存订单和Outbox。
         try {
-            return orders.saveAndFlush(order);
+            return transaction.execute(tx -> {
+                var saved = orders.saveAndFlush(order);
+                var now = Instant.now();
+
+                var event = new OrderCreatedEvent(
+                        UUID.randomUUID().toString(),
+                        "OrderCreated",
+                        1,
+                        now.toString(),
+                        "order-service",
+                        new OrderCreatedEvent.Data(
+                                saved.id,
+                                saved.orderNo,
+                                saved.requestId,
+                                saved.buyerId,
+                                saved.sellerId,
+                                saved.textbookId,
+                                saved.textbookTitle,
+                                saved.quantity,
+                                saved.totalAmount.toPlainString(),
+                                "CNY",
+                                saved.status));
+
+                event.validate();
+
+                var row = new OrderOutbox();
+                row.eventId = event.eventId();
+                row.orderId = saved.id;
+                row.payload = json.writeValueAsString(event);
+                row.createdAt = now;
+                row.nextAttemptAt = now;
+
+                outbox.saveAndFlush(row);
+                return saved;
+            });
         } catch (DataIntegrityViolationException ex) {
             var existing = orders.findByRequestId(requestId);
             if (existing.isPresent()) {

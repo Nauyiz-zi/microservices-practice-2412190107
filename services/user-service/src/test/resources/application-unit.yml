@@ -20,3 +20,11 @@ spring:
 auth:
   bootstrap:
     enabled: false
+
+messaging:
+  enabled: false
+
+management:
+  health:
+    rabbit:
+      enabled: false

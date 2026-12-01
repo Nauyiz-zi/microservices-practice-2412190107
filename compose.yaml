@@ -44,6 +44,26 @@ x-app-common: &app-common
     start_period: 60s
 
 services:
+  rabbitmq:
+    image: rabbitmq:4.3.6-management
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?Set RABBITMQ_USERNAME in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/campus-textbook}
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - campus_net
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
   nacos:
     image: nacos/nacos-server:v3.2.4
     restart: unless-stopped
@@ -109,6 +129,8 @@ services:
     depends_on:
       user-db:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: ${APP_PROFILE:-dev}
       SERVER_PORT: "8080"
@@ -125,6 +147,11 @@ services:
       AUTH_USER_USERNAME: ${AUTH_USER_USERNAME:-demo-user}
       AUTH_USER_PASSWORD_HASH: ${AUTH_USER_PASSWORD_HASH:?Set AUTH_USER_PASSWORD_HASH in .env}
       TZ: Asia/Shanghai
+      MESSAGING_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?Set RABBITMQ_USERNAME in .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/campus-textbook}
     volumes:
       - ./work/jwt/private.pem:/run/secrets/jwt-private.pem:ro
       - ./work/jwt/public.pem:/run/secrets/jwt-public.pem:ro
@@ -168,6 +195,8 @@ services:
         condition: service_healthy
       textbook-service:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       SERVER_PORT: "8080"
       DB_URL: "jdbc:mysql://order-db:3306/campus_order?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
@@ -181,7 +210,11 @@ services:
       NACOS_PASSWORD: ${NACOS_PASSWORD:?Set NACOS_PASSWORD in .env}
       NACOS_GROUP: CAMPUS_TEXTBOOK_GROUP
       TZ: Asia/Shanghai
-
+      MESSAGING_ENABLED: "true"
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?Set RABBITMQ_USERNAME in .env}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/campus-textbook}
   gateway-service:
     <<: *app-common
     image: campus-gateway-service:week09
@@ -217,6 +250,7 @@ volumes:
   textbook_mysql_data:
   order_mysql_data:
   nacos_data:
+  rabbitmq_data:
 
 networks:
   campus_net:

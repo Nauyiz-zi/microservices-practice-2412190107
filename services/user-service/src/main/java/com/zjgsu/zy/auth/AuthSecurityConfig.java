@@ -39,7 +39,9 @@ public class AuthSecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**",
                                 "/.well-known/jwks.json").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .requestMatchers("/api/auth/accounts").hasRole("ADMIN")
+                        .requestMatchers(
+                                "/api/auth/accounts",
+                                "/api/auth/order-notifications").hasRole("ADMIN")
                         .requestMatchers("/api/auth/**").authenticated()
                         // 本步骤保留旧的服务协作接口；业务入口鉴权在下一步收紧。
                         .requestMatchers("/api/users", "/api/users/**").permitAll()

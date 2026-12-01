@@ -173,7 +173,7 @@ order-service
 
 ## 7. 后续验证方案
 
-后续提供scripts/messaging-test.sh：
+scripts/message-test.sh：
 
 1. 通过网关准备唯一编号的业务测试数据并创建订单。
 2. 核对订单创建成功。

@@ -2,6 +2,21 @@ server:
   port: ${SERVER_PORT:8083}
 
 spring:
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: 5672
+    username: ${RABBITMQ_USERNAME:}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:/campus-textbook}
+    connection-timeout: 5s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        default-requeue-rejected: false
+        prefetch: 10
   application:
     name: order-service
   cloud:
@@ -51,3 +66,6 @@ clients:
 logging:
   level:
     com.zjgsu.zy.client.UserFeignClient: DEBUG
+
+messaging:
+  enabled: ${MESSAGING_ENABLED:false}

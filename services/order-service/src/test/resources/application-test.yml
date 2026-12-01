@@ -28,3 +28,11 @@ clients:
     discovery-enabled: false
   connect-timeout-ms: 500
   read-timeout-ms: 1500
+
+messaging:
+  enabled: false
+
+management:
+  health:
+    rabbit:
+      enabled: false
