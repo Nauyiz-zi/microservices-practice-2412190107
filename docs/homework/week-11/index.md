@@ -27,14 +27,13 @@ OrderCreated事件只触发通知，不再次扣减库存，
 | Routing Key | order.created.v1 |
 | 消费结果 | user-db中的订单创建通知记录 |
 
-完整JSON示例、字段说明、失败队列及可靠性设计见docs/messaging.md。
+完整JSON示例、字段说明、失败队列及可靠性设计见[领域事件设计](../../messaging.md)。
 
-计划通过事务Outbox记录待发送事件，
+通过事务Outbox记录待发送事件，
 使用发送确认、消费确认、eventId唯一约束及死信处理，
 应对发布失败、重复投递和消费失败。
 
-以上可靠性机制为后续实现方案，
-本步骤尚未部署RabbitMQ或执行真实消息收发。
+以上机制已完成实现，部署及真实消息收发结果见第2至第4部分。
 
 ### 检查命令
 
@@ -60,7 +59,7 @@ Select-String -Path .\docs\messaging.md `
 
 订单和通知职责分离，通知延迟不阻塞订单创建。
 消费者以eventId去重，避免重复投递造成重复通知。
-后续步骤将实现RabbitMQ集成及真实发送、消费验证。
+已完成RabbitMQ集成及真实发送、消费验证，证据见后续部分。
 
 ## 2. 集成 RabbitMQ
 
@@ -300,3 +299,15 @@ echo "message-test exit code: $?"
 通知事件 ID 和数量保持不变，教材库存由 3 减至 2。
 
 最终输出 ALL MESSAGE TESTS PASSED，退出码为 0。
+
+## 验证截图
+
+### RabbitMQ队列与可观察证据
+
+![RabbitMQ主队列和死信队列](<screenshots/屏幕截图 2026-12-01 223300.png>)
+
+![相同事件的发送与消费日志](<screenshots/屏幕截图 2026-12-01 223334.png>)
+
+### 完整异步流程测试
+
+![消息测试通过及退出码为零](<screenshots/屏幕截图 2026-12-01 231631.png>)

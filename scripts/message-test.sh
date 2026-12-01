@@ -40,6 +40,7 @@ if [[ -z "$admin_password" ]]; then
     printf '\n'
 fi
 
+MSYS2_ENV_CONV_EXCL='MESSAGE_USER_PASSWORD;MESSAGE_ADMIN_PASSWORD' \
 MESSAGE_USER_PASSWORD="$user_password" MESSAGE_ADMIN_PASSWORD="$admin_password" \
 "$PYTHON" - <<'PY'
 import json
