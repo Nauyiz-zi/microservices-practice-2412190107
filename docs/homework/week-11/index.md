@@ -221,3 +221,82 @@ e6a96a64-598b-4dc8-a254-410cb21e3d3b。
 通过队列状态与关联日志共同观察消息流转，
 能够定位事件对应的订单、生产者和消费者，
 满足至少两类可观察证据的要求。
+
+## 4. 测试
+
+### 实现思路
+
+提供 `scripts/message-test.sh`，通过网关调用真实业务接口，
+验证创建订单后经 RabbitMQ 异步生成通知的完整流程。
+
+脚本使用 Bash 和 Python 3，不需要直接连接数据库或提供 RabbitMQ 密码。
+登录密码通过隐藏输入读取，日志不输出密码和 Token。
+
+每次运行创建独立的卖家、买家、教材和订单，避免历史通知造成误判。
+脚本会保留本次创建的测试数据，便于根据订单 ID 和事件 ID 查询日志。
+
+### 验证内容
+
+1. 检查网关健康状态，登录普通用户和管理员账号。
+2. 创建初始库存为 3 的教材，再创建数量为 1 的订单。
+3. 轮询管理员通知接口，等待异步通知出现。
+4. 验证通知数量为 1，事件 ID 为有效 UUID，
+   且订单 ID、买家 ID、教材标题与本次请求一致。
+5. 使用相同 requestId 重试创建订单，确认返回原订单，
+   并在后续连续查询中确认通知数量及事件 ID 保持一致。
+6. 查询教材库存，确认库存为 2。
+
+相同 requestId 的测试验证订单请求幂等，
+不代表已经模拟 RabbitMQ 重复投递。
+
+### 运行命令
+
+在仓库根目录的 Git Bash 中执行：
+
+```bash
+bash -n scripts/message-test.sh
+bash scripts/message-test.sh
+echo "message-test exit code: $?"
+```
+
+按提示输入 demo-user 和 demo-admin 的本地密码。
+
+可通过环境变量调整网关地址和异步等待时间：
+
+```bash
+BASE_URL=http://localhost:8080 \
+MESSAGE_TEST_TIMEOUT=180 \
+bash scripts/message-test.sh
+
+echo "message-test exit code: $?"
+```
+
+### 结果判定
+
+全部检查通过时输出：
+
+```text
+[PASS] ALL MESSAGE TESTS PASSED
+message-test exit code: 0
+```
+
+HTTP 状态不符、通知超时、通知内容不匹配、重复通知、
+订单重试返回不同订单或库存错误时，脚本以非零状态退出。
+
+### 实际运行结果
+
+执行以下命令验证完整异步流程：
+
+```bash
+bash scripts/message-test.sh
+echo "message-test exit code: $?"
+```
+
+本次创建订单 ID 为 23，买家 ID 为 16，教材 ID 为 10。
+脚本轮询确认异步通知成功生成，通知数量为 1，
+且订单、买家及教材信息与本次请求一致。
+
+使用相同 requestId 重试后返回原订单，
+通知事件 ID 和数量保持不变，教材库存由 3 减至 2。
+
+最终输出 ALL MESSAGE TESTS PASSED，退出码为 0。
