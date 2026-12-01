@@ -151,3 +151,73 @@ e6a96a64-598b-4dc8-a254-410cb21e3d3b。
 非法消息被拒绝并进入死信队列，不生成业务通知。
 通过关联事件编号、查询通知记录及比较死信数量，
 验证了正常流程和错误处理。
+
+## 3. 可观察证据
+
+### 实现思路
+
+通过RabbitMQ管理界面、服务关联日志和通知查询，
+观察订单事件从发布到消费落库的处理过程。
+
+管理界面用于观察队列及消费者状态；
+服务日志通过相同eventId关联生产者与消费者；
+通知查询用于核对消费后的业务记录。
+
+队列消息数为0只表示当前没有积压，
+必须结合消费日志和业务结果判断是否处理成功。
+
+### 运行命令
+
+RabbitMQ管理界面：
+
+http://localhost:15672/
+
+选择vhost /campus-textbook，
+在Queues and Streams查看：
+
+- campus.textbook.user.order-created.notifications
+- campus.textbook.user.order-created.notifications.dlq
+
+查询本次事件的关联日志：
+
+```powershell
+docker compose logs --no-color order-service user-service |
+    Select-String -SimpleMatch "e6a96a64-598b-4dc8-a254-410cb21e3d3b"
+```
+
+异步通知查询接口：
+
+GET /api/auth/order-notifications?orderId=22
+
+该接口需要ADMIN Token。
+
+### 验证结果
+
+已提供RabbitMQ管理界面和消息发送、消费日志两类证据。
+
+| 验证项 | 实际结果 |
+|---|---|
+| RabbitMQ版本 | 4.3.6 |
+| Virtual host | /campus-textbook |
+| 主队列状态 | running，Ready=0，Unacked=0 |
+| 死信队列状态 | running，Ready=4，Unacked=0 |
+| 生产者 | order-service输出MQ_PUBLISHED，orderId=22 |
+| 消费者 | user-service-2输出MQ_CONSUMED，orderId=22 |
+| 事件关联 | 两侧eventId一致 |
+
+本次关联的eventId为：
+e6a96a64-598b-4dc8-a254-410cb21e3d3b。
+
+管理界面展示业务队列及死信队列的实际状态；
+服务日志通过同一eventId和orderId，
+证明订单事件已经发布并被用户服务消费。
+
+主队列Ready=0表示截图时没有待投递消息，
+结合MQ_CONSUMED日志核验正常消费。
+死信队列中的4条消息来自前一步的非法事件测试。
+
+### 关键结论
+
+通过队列状态与关联日志共同观察消息流转，
+能够定位事件对应的订单、生产者和消费者，
+满足至少两类可观察证据的要求。
