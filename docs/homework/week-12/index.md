@@ -218,10 +218,100 @@ jdbc:mysql://textbook-db:3306/campus_textbook
 本次不验证数据库复制、分片或数据库高可用，
 也不以扩容数量推断吞吐量必然成倍提升。
 
-### 本部分完成情况
+## 2. 多实例配置
 
-已核对现有教材服务的读写接口、数据库持久化位置、
-网关路由和服务发现配置，完成单实例、双实例、
-停止原实例及恢复单实例的部署与验证方案设计。
+### 配置文件与关键配置
 
-本部分为方案设计，实际运行结果和截图将在后续部分补充。
+本次沿用项目现有配置：
+
+| 文件 | 用途 |
+|---|---|
+| compose.yaml | 应用编排、数据库连接、健康检查及网络 |
+| services/textbook-service/src/main/resources/application.yml | 服务名称、Nacos 注册及数据库持久化 |
+| services/gateway-service/src/main/resources/application.yml | 基于服务发现的网关路由 |
+
+现有 Compose 配置没有为教材服务指定固定 container_name，
+也没有为每个教材实例绑定相同的宿主机端口。
+
+两个实例各自使用容器内的 8080 端口，
+通过不同容器 IP 区分，不产生端口冲突。
+
+教材服务统一配置为：
+
+```yaml
+SERVER_PORT: "8080"
+NACOS_SERVER_ADDR: nacos:8848
+NACOS_GROUP: CAMPUS_TEXTBOOK_GROUP
+```
+
+Spring 应用名称为 textbook-service。
+未固定服务发现实例 ID，也未将两个实例的注册地址写成同一个 IP。
+
+两个实例使用同一数据库地址：
+
+```text
+jdbc:mysql://textbook-db:3306/campus_textbook
+```
+
+数据库账号为 textbook_app，密码通过本地环境变量注入。
+业务数据由 JPA 持久化到 textbooks 表，
+数据库文件保存在 textbook_mysql_data 数据卷中。
+
+网关继续使用服务发现路由：
+
+```yaml
+- id: textbook-route
+  uri: lb://textbook-service
+  predicates:
+    - Path=/api/textbooks,/api/textbooks/**
+```
+
+网关没有固定到某个教材实例的容器地址。
+
+### 扩容命令
+
+依赖服务正常运行后，在项目根目录执行：
+
+```bash
+docker compose config --quiet
+
+docker compose up -d --no-deps \
+  --scale textbook-service=2 textbook-service
+
+docker compose ps textbook-service
+```
+
+扩容后等待新实例启动、健康检查通过并完成 Nacos 注册，
+再核对两个实例的实际状态。
+
+### 实际启动结果
+
+| 实例 | 容器标识 | 地址 | 容器健康状态 | Nacos状态 |
+|---|---|---|---|---|
+| textbook-service-1 | 169dd590aab8 | 172.20.0.10:8080 | healthy | healthy |
+| textbook-service-2 | b92f6af08e2f | 172.20.0.9:8080 | healthy | healthy |
+
+两个实例在 Nacos 中使用相同服务名 textbook-service，
+同属 CAMPUS_TEXTBOOK_GROUP，
+能够通过不同 IP 和容器标识区分。
+
+两个实例的 /actuator/health 均返回 UP。
+
+本次同时查询 MySQL 连接列表，确认来自
+172.20.0.5 和 172.20.0.12 的连接均访问 campus_textbook，
+证明两个应用实例已经连接到同一业务数据库。
+连接数是查询时的瞬时值，不作为固定配置值。
+
+以上地址和容器标识为本次实际运行结果，
+容器重建后可能发生变化。
+
+### 验证结论
+
+现有配置支持教材服务双实例运行，
+不存在固定容器名称、重复宿主机端口绑定或重复注册地址造成的扩容冲突。
+
+两个实例已健康注册并连接同一业务数据库，
+网关保持基于 Nacos 服务发现的转发配置。
+
+同一业务记录跨实例读取、停止原实例后的读写、
+以及最终缩容后的数据验证，将在下一部分完成。
