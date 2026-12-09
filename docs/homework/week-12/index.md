@@ -315,3 +315,134 @@ docker compose ps textbook-service
 
 同一业务记录跨实例读取、停止原实例后的读写、
 以及最终缩容后的数据验证，将在下一部分完成。
+
+## 3. 扩容验证
+
+### 实现思路与实例识别
+
+教材创建和按 ID 查询接口增加 X-Textbook-Instance 响应头，
+值为处理请求的容器 HOSTNAME。
+
+接口同时记录 SCALING_REQUEST 日志，包含实例标识、
+请求方法、教材 ID 和本次实验编号。
+
+scripts/scaling-test.sh 使用相同网关地址完成全部业务请求。
+脚本将处理实例与 Compose 容器标识核对，
+不以容器数量或 Nacos 注册数量代替业务转发证据。
+
+### 脚本使用方式
+
+脚本依赖 Bash、Python 3 和 Docker Compose，
+在 Git Bash 中按顺序运行：
+
+```bash
+bash scripts/scaling-test.sh baseline
+bash scripts/scaling-test.sh dual
+bash scripts/scaling-test.sh stopped
+bash scripts/scaling-test.sh restored
+bash scripts/scaling-test.sh final
+```
+
+各阶段的扩缩容和启停命令手动执行。
+脚本不清空业务数据，不自动停止或删除容器。
+
+实验状态保存在 work/scaling-test/state.json，
+仅保存实验编号、容器 ID、业务记录和关键字段。
+密码通过隐藏输入读取，Token 不写入文件。
+
+查看公共实验信息：
+
+```bash
+bash scripts/scaling-test.sh info
+```
+
+等待上限通过 SCALING_WAIT_SECONDS 设置，默认180秒，
+允许设置为1至600秒。本次建议使用300秒。
+
+读取时遇到发现刷新期间的连接失败或部分5xx响应，
+会在等待上限内重试并输出 WAIT 信息。
+记录字段不一致、实例错误或阶段条件不符时返回非零退出码。
+写入失败不自动重试，避免不明确的提交结果造成重复创建。
+
+### 实际执行命令
+
+```bash
+export SCALING_WAIT_SECONDS=300
+
+docker compose build textbook-service
+
+docker compose up -d --no-deps --scale textbook-service=1 textbook-service
+bash scripts/scaling-test.sh baseline
+
+original=$(python -c 'import json; print(json.load(open("work/scaling-test/state.json"))["originalId"])')
+
+docker compose up -d --no-deps --scale textbook-service=2 textbook-service
+bash scripts/scaling-test.sh dual
+
+docker stop "$original"
+bash scripts/scaling-test.sh stopped
+
+docker start "$original"
+bash scripts/scaling-test.sh restored
+
+docker compose up -d --no-deps --scale textbook-service=1 textbook-service
+bash scripts/scaling-test.sh final
+echo "final exit code: $?"
+```
+
+### 实际数据与验证结果
+
+实验编号：
+
+```text
+b8d733e2-4369-4e69-a9e7-7d49e2e51cf8
+```
+
+原容器完整 ID：
+
+```text
+67c1cc5bfb7773f9df8b2a2e4fec8425691d9edb85ca79bc38d8871ee8c025c9
+```
+
+| 实例 | HOSTNAME |
+|---|---|
+| 原实例 | 67c1cc5bfb77 |
+| 扩容新增实例 | eccf360a73e8 |
+
+| 字段 | 教材 A | 教材 B |
+|---|---|---|
+| id | 11 | 12 |
+| title | Scaling A b8d733e243694e69a9e7 | Scaling B b8d733e243694e69a9e7 |
+| isbn | s12-A-b8d733e243694e69a9e7 | s12-B-b8d733e243694e69a9e7 |
+| price | 19.90 | 19.90 |
+| stock | 7 | 7 |
+| sellerId | 17 | 17 |
+
+所有业务请求均通过 http://localhost:8080 网关完成。
+
+| 阶段 | 实际结果 |
+|---|---|
+| 单实例基线 | 原实例创建并读回 A=11，保存原容器 ID |
+| 双实例运行 | 两个不同实例分别读取 A=11，关键字段一致 |
+| 停止原实例 | 剩余实例读取 A=11，创建并读回 B=12 |
+| 恢复原实例 | 原容器恢复，两个实例重新读取 A，原实例也能读取 B |
+| 缩容为单实例 | 保留实例继续读取 A=11、B=12，关键字段一致 |
+
+最终输出 ALL SCALING TESTS PASSED，final 退出码为0。
+实验结束后，textbook-service 保持一个健康实例。
+
+### 实例关联证据
+
+通过响应头 X-Textbook-Instance 识别处理业务请求的实例，
+并与 Compose 容器 HOSTNAME 核对。
+
+已保存的实例日志包含以下关联信息：
+
+```text
+SCALING_REQUEST instance=67c1cc5bfb77 method=GET textbookId=11 run=b8d733e2-4369-4e69-a9e7-7d49e2e51cf8
+SCALING_REQUEST instance=eccf360a73e8 method=GET textbookId=11 run=b8d733e2-4369-4e69-a9e7-7d49e2e51cf8
+SCALING_REQUEST instance=eccf360a73e8 method=POST textbookId=12 run=b8d733e2-4369-4e69-a9e7-7d49e2e51cf8
+```
+
+同一实验编号和教材 ID 贯穿验证，
+证明两个实例处理的是同一条业务记录。
