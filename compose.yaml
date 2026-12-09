@@ -1,4 +1,4 @@
-name: campus-textbook-week06
+name: campus-textbook
 
 x-mysql-common: &mysql-common
   image: mysql:8.4.11
@@ -122,7 +122,7 @@ services:
   user-service:
     <<: *app-common
     scale: 2
-    image: campus-user-service:week06
+    image: campus-user-service:local
     build:
       context: ./services/user-service
       dockerfile: Dockerfile
@@ -158,7 +158,7 @@ services:
 
   textbook-service:
     <<: *app-common
-    image: campus-textbook-service:week06
+    image: campus-textbook-service:local
     build:
       context: ./services/textbook-service
       dockerfile: Dockerfile
@@ -184,7 +184,7 @@ services:
 
   order-service:
     <<: *app-common
-    image: campus-order-service:week06
+    image: campus-order-service:local
     build:
       context: ./services/order-service
       dockerfile: Dockerfile
@@ -217,7 +217,7 @@ services:
       RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/campus-textbook}
   gateway-service:
     <<: *app-common
-    image: campus-gateway-service:week09
+    image: campus-gateway-service:local
     build:
       context: ./services/gateway-service
       dockerfile: Dockerfile

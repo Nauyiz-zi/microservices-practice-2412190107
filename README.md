@@ -775,6 +775,18 @@ git ls-files -- .env.example
 
 配置环境、Data ID、Group和验证方法见docs/configuration.md。
 
+## Compose 项目名称与已有数据
+
+Compose 项目名统一为 `campus-textbook`，自有服务镜像使用 `local` 标签，
+容器名称不再包含课程周次。新部署执行 `docker compose up -d --build`。
+调整实例数时继续使用 `--scale`，不设置固定 `container_name`。
+
+已有部署迁移项目名时，必须核对并复用原来的 MySQL、Nacos 和 RabbitMQ 数据卷。
+本机使用未提交的 `compose.override.yaml`，通过卷的 `name` 和 `external: true`
+绑定已有数据卷；Compose 会自动合并该文件。保留此文件以继续访问原有数据。
+新机器不需要复制这些本机卷绑定，直接使用仓库中的 `compose.yaml` 创建自己的数据卷。
+迁移重建后容器标识和地址可能变化，扩容实验截图和实例对应表应重新记录。
+
 ## 课程信息
 
 - 课程：微服务开发与实践

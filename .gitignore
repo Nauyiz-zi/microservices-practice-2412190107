@@ -8,6 +8,8 @@
 .env
 .env.*
 !.env.example
+# Machine-specific Compose data-volume bindings
+/compose.override.yaml
 # Local test artifacts
 /work/
 
